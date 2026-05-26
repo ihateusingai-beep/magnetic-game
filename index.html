@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>🧲 磁力探險實驗</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #1a1a2e;
+  overflow: hidden;
+  font-family: 'Microsoft JhengHei', sans-serif;
+  touch-action: none;
+}
+canvas { display: block; }
+#ui {
+  position: fixed; top: 12px; left: 12px; z-index: 10;
+  color: #fff;
+}
+#voice-btn {
+  background: linear-gradient(135deg,#667eea,#764ba2);
+  border: none; border-radius: 16px;
+  color: #fff; font-size: 20px; font-weight: bold;
+  padding: 14px 28px; cursor: pointer;
+  min-height: 64px; min-width: 160px;
+  box-shadow: 0 4px 15px rgba(102,126,234,0.4);
+}
+#voice-btn:active { transform: scale(0.95); }
+#hint {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  color: rgba(255,255,255,0.6); font-size: 18px;
+  text-align: center; pointer-events: none;
+}
+</style>
+</head>
+<body>
+<div id="ui">
+  <button id="voice-btn">🔊 開啟語音</button>
+</div>
+<canvas id="canvas"></canvas>
+<div id="hint">拖動磁鐵 🧲 改變磁場方向</div>
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H, compassRows, compassCols, compassSpacing;
+let magnet = { x: 0, y: 0, r: 55, dragging: false, offsetX: 0, offsetY: 0 };
+let voiceOn = false;
+let compasses = [];
+const ROWS = 12, COLS = 16;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  compassSpacing = Math.min(W / COLS, H / ROWS) * 0.92;
+  compassCols = COLS;
+  compassRows = ROWS;
+  const arrW = compassCols * compassSpacing;
+  const arrH = compassRows * compassSpacing;
+  const startX = (W - arrW) / 2 + compassSpacing / 2;
+  const startY = (H - arrH) / 2 + compassSpacing / 2;
+  compasses = [];
+  for (let r = 0; r < compassRows; r++) {
+    for (let c = 0; c < compassCols; c++) {
+      compasses.push({ x: startX + c * compassSpacing, y: startY + r * compassSpacing });
+    }
+  }
+  if (magnet.x === 0 && magnet.y === 0) {
+    magnet.x = W / 2;
+    magnet.y = H / 2;
+  }
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Drag
+function getPos(e) {
+  const t = e.touches ? e.touches[0] : e;
+  return { x: t.clientX, y: t.clientY };
+}
+canvas.addEventListener('mousedown', e => {
+  const p = getPos(e);
+  const dx = p.x - magnet.x, dy = p.y - magnet.y;
+  if (Math.hypot(dx, dy) < magnet.r + 30) {
+    magnet.dragging = true;
+    magnet.offsetX = dx; magnet.offsetY = dy;
+    canvas.style.cursor = 'grabbing';
+  }
+});
+canvas.addEventListener('mousemove', e => {
+  if (!magnet.dragging) {
+    const p = getPos(e);
+    const dx = p.x - magnet.x, dy = p.y - magnet.y;
+    canvas.style.cursor = Math.hypot(dx, dy) < magnet.r + 30 ? 'grab' : 'default';
+    return;
+  }
+  magnet.x = e.clientX - magnet.offsetX;
+  magnet.y = e.clientY - magnet.offsetY;
+  updateField();
+});
+canvas.addEventListener('mouseup', () => { magnet.dragging = false; canvas.style.cursor = 'default'; });
+canvas.addEventListener('mouseleave', () => { magnet.dragging = false; });
+
+canvas.addEventListener('touchstart', e => { e.preventDefault(); const p = getPos(e); const dx = p.x - magnet.x, dy = p.y - magnet.y; if (Math.hypot(dx, dy) < magnet.r + 60) { magnet.dragging = true; magnet.offsetX = dx; magnet.offsetY = dy; } }, { passive: false });
+canvas.addEventListener('touchmove', e => { e.preventDefault(); if (!magnet.dragging) return; magnet.x = e.touches[0].clientX - magnet.offsetX; magnet.y = e.touches[0].clientY - magnet.offsetY; updateField(); }, { passive: false });
+canvas.addEventListener('touchend', () => magnet.dragging = false);
+
+// Voice
+function speak(text) {
+  if (!voiceOn) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'zh-HK'; u.rate = 0.95; u.pitch = 1.1;
+  speechSynthesis.speak(u);
+}
+window.speak = speak;
+
+document.getElementById('voice-btn').addEventListener('click', () => {
+  voiceOn = !voiceOn;
+  document.getElementById('voice-btn').textContent = voiceOn ? '🔇 關閉語音' : '🔊 開啟語音';
+  if (voiceOn) speak('磁力探險實驗，準備就緒');
+});
+
+// Field calc
+function getFieldAngle(cx, cy) {
+  const dx = cx - magnet.x, dy = cy - magnet.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 1) return 0;
+  const strength = Math.max(0, 1 - d / 420);
+  const baseAngle = Math.atan2(dy, dx);
+  return baseAngle + (Math.random() - 0.5) * 0.15 * strength;
+}
+
+function updateField() {
+  compasses.forEach(cp => {
+    cp.angle = getFieldAngle(cp.x, cp.y);
+  });
+  // Nearest compass
+  let minD = Infinity, near = null;
+  compasses.forEach(cp => { const d = Math.hypot(cp.x - magnet.x, cp.y - magnet.y); if (d < minD) { minD = d; near = cp; } });
+  if (near && minD < 200) {
+    const deg = ((near.angle * 180 / Math.PI) % 360 + 360) % 360;
+    const dir = deg > 45 && deg < 225 ? '北' : '南';
+    window._nearDir = dir;
+  }
+}
+updateField();
+
+function drawNeedle(x, y, angle, len, tail) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  // North (red)
+  ctx.fillStyle = '#ff4444';
+  ctx.beginPath();
+  ctx.moveTo(0, -len * 0.6);
+  ctx.lineTo(len * 0.18, -len * 0.6);
+  ctx.lineTo(0, 0);
+  ctx.lineTo(-len * 0.18, -len * 0.6);
+  ctx.closePath();
+  ctx.fill();
+  // South (white)
+  ctx.fillStyle = '#eeeeee';
+  ctx.beginPath();
+  ctx.moveTo(0, len * 0.4);
+  ctx.lineTo(len * 0.18, len * 0.4);
+  ctx.lineTo(0, 0);
+  ctx.lineTo(-len * 0.18, len * 0.4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+let lastSpokenDir = '';
+let frame = 0;
+function animate() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Grid dots
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  compasses.forEach(cp => { ctx.beginPath(); ctx.arc(cp.x, cp.y, 3, 0, Math.PI * 2); ctx.fill(); });
+
+  // Compass needles
+  compasses.forEach(cp => {
+    const wobble = Math.sin(frame * 0.04 + cp.x * 0.01) * 0.05;
+    drawNeedle(cp.x, cp.y, cp.angle + wobble, compassSpacing * 0.38, 0);
+  });
+
+  // Field lines
+  ctx.strokeStyle = 'rgba(100,180,255,0.08)';
+  ctx.lineWidth = 1;
+  for (let r = 0; r < compassRows; r++) {
+    for (let c = 0; c < compassCols - 1; c++) {
+      const i = r * compassCols + c;
+      const next = compasses[i + 1];
+      ctx.beginPath();
+      ctx.moveTo(compasses[i].x, compasses[i].y);
+      ctx.lineTo(next.x, next.y);
+      ctx.stroke();
+    }
+  }
+  for (let r = 0; r < compassRows - 1; r++) {
+    for (let c = 0; c < compassCols; c++) {
+      const i = r * compassCols + c;
+      const below = compasses[i + compassCols];
+      ctx.beginPath();
+      ctx.moveTo(compasses[i].x, compasses[i].y);
+      ctx.lineTo(below.x, below.y);
+      ctx.stroke();
+    }
+  }
+
+  // Magnet glow
+  const grd = ctx.createRadialGradient(magnet.x, magnet.y, 0, magnet.x, magnet.y, magnet.r * 2.5);
+  grd.addColorStop(0, 'rgba(220,60,60,0.3)');
+  grd.addColorStop(0.5, 'rgba(80,60,200,0.1)');
+  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grd;
+  ctx.beginPath();
+  ctx.arc(magnet.x, magnet.y, magnet.r * 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Magnet body
+  ctx.save();
+  ctx.translate(magnet.x, magnet.y);
+
+  // Outer ring
+  ctx.beginPath();
+  ctx.arc(0, 0, magnet.r, 0, Math.PI * 2);
+  ctx.fillStyle = '#2a2a4a';
+  ctx.fill();
+  ctx.strokeStyle = '#555';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // N pole (top)
+  ctx.beginPath();
+  ctx.arc(0, -magnet.r * 0.3, magnet.r * 0.58, Math.PI, 0);
+  ctx.fillStyle = '#cc2222';
+  ctx.fill();
+
+  // S pole (bottom)
+  ctx.beginPath();
+  ctx.arc(0, magnet.r * 0.3, magnet.r * 0.58, 0, Math.PI);
+  ctx.fillStyle = '#2255cc';
+  ctx.fill();
+
+  // N/S label
+  ctx.fillStyle = '#fff';
+  ctx.font = `bold ${Math.round(magnet.r * 0.5)}px sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('N', 0, -magnet.r * 0.42);
+  ctx.fillText('S', 0, magnet.r * 0.42);
+
+  ctx.restore();
+
+  // Voice prompt on direction change
+  if (voiceOn && window._nearDir && window._nearDir !== lastSpokenDir) {
+    lastSpokenDir = window._nearDir;
+    speak('指向' + window._nearDir);
+  }
+
+  frame++;
+  requestAnimationFrame(animate);
+}
+animate();
+</script>
+</body>
+</html>
